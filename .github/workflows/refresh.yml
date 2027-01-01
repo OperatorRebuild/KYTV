@@ -1,0 +1,44 @@
+name: refresh kytv playlist
+
+on:
+  schedule:
+    - cron: "17 */6 * * *"      # every 6 hours (UTC), off the hour to dodge congestion
+  workflow_dispatch: {}          # or run it by hand from the Actions tab
+  push:
+    branches: [main]
+    paths: [refresh.py, ".github/workflows/refresh.yml"]
+
+permissions:
+  contents: write                # needed to commit the rebuilt playlist
+
+concurrency:
+  group: kytv
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: rebuild playlists
+        run: python refresh.py
+
+      - name: commit (single commit, force push keeps the repo small)
+        run: |
+          git config user.name  "kytv-bot"
+          git config user.email "kytv-bot@users.noreply.github.com"
+          git add -f kytv.m3u kytv-live.m3u kytv-movies.m3u lines.json
+          git add -f kytv-series-*.m3u 2>/dev/null || true
+          if git diff --cached --quiet; then
+            echo "no change"; exit 0
+          fi
+          git commit --amend --no-edit -m "kytv playlist $(date -u +%Y-%m-%dT%H:%MZ)"
+          git push --force origin HEAD:main
